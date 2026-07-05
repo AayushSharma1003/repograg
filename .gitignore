@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+*.egg-info/
+
+# Index artifacts (regenerate via `repograg.cli index`)
+*.db
+indexes/*.db
+indexes/*.embcache.db
+
+# Third-party showcase clones (regenerate via git clone)
+showcase_repos/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS
+.DS_Store
+
+# Claude Code local settings (personal permission allowlist)
+.claude/settings.local.json

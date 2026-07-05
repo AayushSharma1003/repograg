@@ -1,0 +1,10 @@
+[
+  {"query": "how does incremental indexing detect changed files", "expected": ["src/repograg/ingest.py::changed_files_since"]},
+  {"query": "where is `bm25_search` defined", "expected": ["src/repograg/store.py::bm25_search"]},
+  {"query": "how are query types classified before retrieval", "expected": ["src/repograg/retrieval.py::classify_query"]},
+  {"query": "reciprocal rank fusion implementation", "expected": ["src/repograg/retrieval.py::_rrf_fuse"]},
+  {"query": "how are class chunks handled differently from functions", "expected": ["src/repograg/chunker.py::"]},
+  {"query": "embedding cache to avoid recomputing vectors", "expected": ["src/repograg/embedder.py::"]},
+  {"query": "which directories are skipped when walking a repo", "expected": ["src/repograg/ingest.py::"]},
+  {"query": "delete_file_chunks", "expected": ["src/repograg/store.py::delete_file_chunks"]}
+]

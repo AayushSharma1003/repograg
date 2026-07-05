@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "repograg-server",
+      "runtimeExecutable": "venv/bin/python3",
+      "runtimeArgs": ["-m", "uvicorn", "repograg.server:app", "--port", "8000"],
+      "env": { "PYTHONPATH": "src" },
+      "port": 8000
+    }
+  ]
+}

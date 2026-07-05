@@ -1,0 +1,16 @@
+[
+  {
+    "id": "repograg",
+    "name": "RepogRAG (this project)",
+    "description": "Codebase RAG system: AST chunking, hybrid retrieval, cited answers.",
+    "db": "repograg.db",
+    "root": "."
+  },
+  {
+    "id": "express",
+    "name": "Express.js",
+    "description": "Fast, unopinionated, minimalist web framework for Node.js.",
+    "db": "express.db",
+    "root": "showcase_repos/express"
+  }
+]
