@@ -4,6 +4,23 @@ import FileTree from './FileTree.jsx'
 import Chat from './Chat.jsx'
 import CodeViewer from './CodeViewer.jsx'
 
+// px minimums so a careless drag can't collapse a panel
+const MIN_TREE = 150
+const MIN_CODE = 380
+const MIN_CHAT = 280
+const HANDLE_W = 5
+
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi))
+
+function usePanelWidth(key, fallback) {
+  const [w, setW] = useState(() => {
+    const saved = Number(sessionStorage.getItem(key))
+    return saved > 0 ? saved : fallback
+  })
+  useEffect(() => sessionStorage.setItem(key, String(w)), [key, w])
+  return [w, setW]
+}
+
 export default function App() {
   const [repos, setRepos] = useState([])
   const [repo, setRepo] = useState(null)
@@ -12,6 +29,41 @@ export default function App() {
   const [highlight, setHighlight] = useState(null) // {start, end}
   const [error, setError] = useState(null)
   const fileCache = useRef(new Map())
+
+  const [treeW, setTreeW] = usePanelWidth('repograg.treeW', 230)
+  const [chatW, setChatW] = usePanelWidth('repograg.chatW', 420)
+  const [dragging, setDragging] = useState(null) // 'tree' | 'chat' | null
+  const panesRef = useRef(null)
+
+  const startDrag = useCallback(
+    (which) => (e) => {
+      e.preventDefault()
+      const startX = e.clientX
+      const startTree = treeW
+      const startChat = chatW
+      const total = panesRef.current?.offsetWidth ?? window.innerWidth
+      const spare = total - MIN_CODE - 2 * HANDLE_W
+      setDragging(which)
+      e.currentTarget.setPointerCapture(e.pointerId)
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX
+        if (which === 'tree') {
+          setTreeW(clamp(startTree + dx, MIN_TREE, spare - startChat))
+        } else {
+          setChatW(clamp(startChat - dx, MIN_CHAT, spare - startTree))
+        }
+      }
+      const onUp = () => {
+        setDragging(null)
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+    },
+    [treeW, chatW, setTreeW, setChatW],
+  )
 
   useEffect(() => {
     api
@@ -80,15 +132,37 @@ export default function App() {
 
       {error && <div className="error-banner">{error}</div>}
 
-      <div className="panes">
+      <div
+        className={`panes${dragging ? ' panes-dragging' : ''}`}
+        ref={panesRef}
+        style={{
+          gridTemplateColumns: `${treeW}px ${HANDLE_W}px minmax(0, 1fr) ${HANDLE_W}px ${chatW}px`,
+        }}
+      >
         <aside className="pane pane-tree">
           <div className="pane-title">Files</div>
           <FileTree files={files} activePath={activeFile?.path} onOpen={openFile} />
         </aside>
 
+        <div
+          className={`pane-handle${dragging === 'tree' ? ' active' : ''}`}
+          onPointerDown={startDrag('tree')}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize file tree"
+        />
+
         <main className="pane pane-code">
           <CodeViewer file={activeFile} highlight={highlight} />
         </main>
+
+        <div
+          className={`pane-handle${dragging === 'chat' ? ' active' : ''}`}
+          onPointerDown={startDrag('chat')}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize chat"
+        />
 
         <aside className="pane pane-chat">
           <Chat repo={repo} onCitation={openCitation} />

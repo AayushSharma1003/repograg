@@ -57,14 +57,24 @@ body {
 /* --------------------------------------------------------------- panes */
 .panes {
   display: grid;
-  grid-template-columns: 230px 1fr 420px;
+  /* columns are set inline (drag-resizable); this is the pre-JS fallback */
+  grid-template-columns: 230px 5px minmax(0, 1fr) 5px 420px;
   flex: 1;
   min-height: 0;
 }
+.panes-dragging { cursor: col-resize; user-select: none; }
+.panes-dragging .pane { pointer-events: none; } /* Monaco won't eat drag events */
 
 .pane { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .pane-tree { background: var(--bg-panel); border-right: 1px solid var(--border); }
 .pane-chat { background: var(--bg-panel); border-left: 1px solid var(--border); }
+
+.pane-handle {
+  cursor: col-resize;
+  background: transparent;
+  transition: background 0.15s;
+}
+.pane-handle:hover, .pane-handle.active { background: var(--accent-dim); }
 
 .pane-title {
   padding: 10px 12px;

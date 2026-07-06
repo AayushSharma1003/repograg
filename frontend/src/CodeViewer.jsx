@@ -74,6 +74,7 @@ export default function CodeViewer({ file, highlight }) {
         }}
         options={{
           readOnly: true,
+          automaticLayout: true, // reflow when the pane is drag-resized
           minimap: { enabled: false },
           fontSize: 13,
           scrollBeyondLastLine: false,
