@@ -43,7 +43,12 @@ Two phases share the same store:
 
 **Indexing** — a repo is walked, filtered, and chunked semantically by tree-sitter; each chunk is embedded and written to a single SQLite file that holds both the FTS5 keyword index and the sqlite-vec vector index.
 
-**Query** — each question is routed by shape (symbol vs. conceptual), sent through BM25 and dense retrieval in parallel, merged with Reciprocal Rank Fusion, optionally re-ranked by a cross-encoder, and expanded one hop along the call graph. Retrieved chunks are handed to Claude, which writes an answer where every claim is tagged with the file and lines it came from — invalid citations get one retry. FastAPI serves this through a React frontend where clicking any citation opens the file in an embedded Monaco editor and highlights the cited lines.
+**Query** — each question is routed by shape (symbol vs. conceptual), sent through BM25 and dense retrieval in parallel, merged with Reciprocal Rank Fusion, optionally re-ranked by a cross-encoder, and expanded one hop along the call graph. Retrieved chunks are handed to Gemini, which writes an answer where every claim is tagged with the file and lines it came from — invalid citations get one retry. FastAPI serves this through a React frontend where clicking any citation opens the file in an embedded Monaco editor and highlights the cited lines. Panels are drag-resizable, and a separate Graph tab renders the call relationships between files (click to drill into a single file's function graph).
+
+## Beyond the showcase repos
+
+- **Paste a GitHub URL** in the top bar to index any public repo on demand. Backend shallow-clones it, runs the same chunk → embed → store pipeline, and it appears in the dropdown when it's ready. Enforced budgets — pre-clone size check, clone timeout, tree-size cap, chunk cap, overall job deadline — each with a specific error message. These repos live on ephemeral storage and disappear when the container restarts (that's by design; the baked-in showcase repos are the persistent ones).
+- **Jupyter notebooks** (`.ipynb`) are chunked cell-by-cell: each code cell is one chunk, markdown cells are prepended to the following code cell as context, and cell outputs (stdout, base64 image blobs) are excluded from the index.
 
 ## Run it locally
 
@@ -61,7 +66,7 @@ PYTHONPATH=src python3 -m repograg.cli index . --db indexes/repograg.db
 PYTHONPATH=src venv/bin/uvicorn repograg.server:app --port 8000
 ```
 
-`--no-embed` runs BM25-only with no embedding model download. Set `ANTHROPIC_API_KEY` to enable LLM-generated answers; without it the UI still shows retrieval results with clickable citations.
+`--no-embed` runs BM25-only with no embedding model download. Set `GEMINI_API_KEY` (free tier from [Google AI Studio](https://aistudio.google.com/apikey)) to enable LLM-generated answers with `gemini-2.5-flash-lite`; without it the UI still shows retrieval results with clickable citations. Override the model with `REPOGRAG_ANSWER_MODEL`.
 
 ## Tests
 
