@@ -6,18 +6,22 @@ citation only counts if it points at a file/line range that was actually
 retrieved. If the first attempt produces no valid citations, one corrective
 retry is made.
 
-Degrades gracefully: if the anthropic SDK or credentials are missing, callers
-get None from build_generator() and should fall back to retrieval-only output.
+Degrades gracefully: if the google-genai SDK or credentials are missing,
+callers get None from build_generator() and should fall back to
+retrieval-only output.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 
 from .retrieval import RetrievalResult, format_context
 
-DEFAULT_MODEL = "claude-opus-4-8"
+# gemini-2.5-flash-lite has the highest free-tier daily quota (1,000 RPD as of
+# 2026-07); override via env if the free-tier lineup changes.
+DEFAULT_MODEL = os.environ.get("REPOGRAG_ANSWER_MODEL", "gemini-2.5-flash-lite")
 
 SYSTEM_PROMPT = """\
 You are a codebase assistant. Answer questions about a repository using ONLY \
@@ -97,31 +101,38 @@ def validate_citations(
 
 
 class AnswerGenerator:
-    """Generates cited answers via the Anthropic API.
+    """Generates cited answers via the Gemini API.
 
     A stub client can be injected for tests: it must expose
-    .messages.create(...) returning an object with .content (blocks with
-    .type/.text) and .stop_reason.
+    .models.generate_content(...) returning an object with .text.
     """
 
     def __init__(self, model: str = DEFAULT_MODEL, client=None):
         self.model = model
         if client is None:
-            import anthropic  # lazy import — optional dependency at runtime
+            from google import genai  # lazy import — optional dependency at runtime
 
-            client = anthropic.Anthropic()
+            client = genai.Client()  # reads GEMINI_API_KEY / GOOGLE_API_KEY
         self.client = client
 
     def _complete(self, messages: list[dict]) -> str:
-        response = self.client.messages.create(
+        contents = [
+            {
+                "role": "model" if m["role"] == "assistant" else "user",
+                "parts": [{"text": m["content"]}],
+            }
+            for m in messages
+        ]
+        response = self.client.models.generate_content(
             model=self.model,
-            max_tokens=2048,
-            system=SYSTEM_PROMPT,
-            messages=messages,
+            contents=contents,
+            config={
+                "system_instruction": SYSTEM_PROMPT,
+                "max_output_tokens": 2048,
+            },
         )
-        if getattr(response, "stop_reason", None) == "refusal":
-            return ""
-        return "".join(b.text for b in response.content if b.type == "text")
+        # .text is None when the response was blocked or empty
+        return getattr(response, "text", None) or ""
 
     def answer(self, query: str, results: list[RetrievalResult]) -> Answer:
         context = format_context(results)

@@ -10,7 +10,7 @@ source tree used for the file viewer; repos indexed elsewhere can omit it
 (file browsing is then disabled for that repo).
 
 Run:  PYTHONPATH=src uvicorn repograg.server:app --port 8000
-Env:  REPOGRAG_INDEX_DIR (default ./indexes), ANTHROPIC_API_KEY (optional,
+Env:  REPOGRAG_INDEX_DIR (default ./indexes), GEMINI_API_KEY (optional,
       enables LLM answers).
 """
 
@@ -96,7 +96,7 @@ class AppState:
         with self.lock:
             if not self.answerer_checked:
                 self.answerer_checked = True
-                if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+                if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
                     from .answer import build_generator
                     self.answerer = build_generator()
             return self.answerer

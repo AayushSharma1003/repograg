@@ -1,7 +1,7 @@
 # Deploying repograg to Hugging Face Spaces
 
 Tested locally: frontend build, Python dependency install (including
-sqlite-vec + sentence-transformers + fastapi + anthropic together), the
+sqlite-vec + sentence-transformers + fastapi + google-genai together), the
 express.js showcase clone, both index builds, and a live query through the
 actual FastAPI server — all confirmed working end to end before writing this.
 
@@ -56,9 +56,11 @@ Save — this triggers a rebuild.
 Without an API key the UI still works — it shows retrieval results with
 citations, just no generated prose answer. To enable full answers:
 
-1. Get an Anthropic API key from https://console.anthropic.com
+1. Get a Gemini API key from Google AI Studio: https://aistudio.google.com/apikey
+   (free tier — no card required; the default `gemini-2.5-flash-lite` model
+   allows 1,000 requests/day as of mid-2026).
 2. In your Space → Settings → "Variables and secrets" → add a **secret**
-   named `ANTHROPIC_API_KEY` with your key as the value.
+   named `GEMINI_API_KEY` with your key as the value.
 3. This triggers a rebuild automatically.
 
 Never put the key directly in code or in a Dockerfile ENV line — secrets are
