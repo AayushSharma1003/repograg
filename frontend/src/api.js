@@ -17,4 +17,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ repo, query, k }),
     }).then(json),
+  indexFromUrl: (url) =>
+    fetch('/api/repos/from-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    }).then(json),
+  indexJob: (jobId) => fetch(`/api/repos/from-url/${encodeURIComponent(jobId)}`).then(json),
 }

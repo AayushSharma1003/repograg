@@ -23,15 +23,20 @@ import threading
 from collections import OrderedDict
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import dynamic_index as dyn
 from .retrieval import classify_query, retrieve
 from .store import ChunkStore
 
 INDEX_DIR = Path(os.environ.get("REPOGRAG_INDEX_DIR", "indexes")).resolve()
+# Dynamic repos live on ephemeral storage: on HF Spaces they vanish on
+# container restart by design. See dynamic_index.py.
+DYNAMIC_DIR = Path(os.environ.get("REPOGRAG_DYNAMIC_DIR", "dynamic_repos")).resolve()
+MAX_CONCURRENT_INDEX_JOBS = 2
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 QUERY_CACHE_SIZE = 256
 
@@ -67,6 +72,7 @@ class AppState:
         self.answerer_checked = False
         self.query_cache: OrderedDict[tuple, dict] = OrderedDict()
         self.lock = threading.Lock()
+        self.jobs = dyn.JobRegistry()
 
     def load_manifest(self, index_dir: Path) -> None:
         manifest = index_dir / "showcase.json"
@@ -200,6 +206,64 @@ def query(req: QueryRequest):
     }
     _cache_put(cache_key, payload)
     return payload
+
+
+class FromUrlRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=500)
+
+
+def _job_embedder():
+    """Embedder for a background index job, built inside the job thread.
+
+    Reuses the (expensive) shared model but wraps it in a job-local cache
+    connection, since sqlite connections can't cross threads.
+    """
+    shared = state.get_embedder()
+    if shared is None:
+        return None
+    inner = getattr(shared, "inner", shared)
+    from .embedder import CachedEmbedder
+    return CachedEmbedder(inner, DYNAMIC_DIR / "embcache.db")
+
+
+def _run_dynamic_job(job: dyn.Job, owner: str, repo_name: str) -> None:
+    try:
+        DYNAMIC_DIR.mkdir(parents=True, exist_ok=True)
+        meta, db_path = dyn.run_job(
+            job, owner, repo_name, DYNAMIC_DIR, _job_embedder()
+        )
+        with state.lock:
+            state.repos[meta["id"]] = RepoHandle(meta, db_path)
+        job.repo_id = meta["id"]
+        job.status = "done"
+    except dyn.DynamicIndexError as e:
+        job.status = "error"
+        job.error = str(e)
+    except Exception as e:
+        print(f"[warn] dynamic index job failed: {e!r}", file=sys.stderr)
+        job.status = "error"
+        job.error = "internal error while indexing — see server logs"
+
+
+@app.post("/api/repos/from-url")
+def repos_from_url(req: FromUrlRequest, background: BackgroundTasks):
+    try:
+        owner, repo_name = dyn.parse_github_url(req.url)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if state.jobs.running_count() >= MAX_CONCURRENT_INDEX_JOBS:
+        raise HTTPException(429, "too many repos being indexed right now — try again in a minute")
+    job = state.jobs.create(req.url)
+    background.add_task(_run_dynamic_job, job, owner, repo_name)
+    return {"job_id": job.id}
+
+
+@app.get("/api/repos/from-url/{job_id}")
+def repos_from_url_status(job_id: str):
+    job = state.jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, f"unknown job '{job_id}'")
+    return job.as_dict()
 
 
 @app.get("/api/files")

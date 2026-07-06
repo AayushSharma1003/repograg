@@ -3,6 +3,7 @@ import { api } from './api.js'
 import FileTree from './FileTree.jsx'
 import Chat from './Chat.jsx'
 import CodeViewer from './CodeViewer.jsx'
+import AddRepo from './AddRepo.jsx'
 
 // px minimums so a careless drag can't collapse a panel
 const MIN_TREE = 150
@@ -117,6 +118,17 @@ export default function App() {
           Repog<span className="brand-accent">RAG</span>
         </div>
         <div className="tagline">ask questions, get answers with file:line receipts</div>
+        <AddRepo
+          onReady={(repoId) =>
+            api
+              .repos()
+              .then((r) => {
+                setRepos(r)
+                setRepo(repoId)
+              })
+              .catch((e) => setError(`Could not refresh repos: ${e.message}`))
+          }
+        />
         <select
           className="repo-select"
           value={repo ?? ''}

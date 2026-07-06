@@ -22,3 +22,6 @@ frontend/dist/
 
 # Claude Code local settings (personal permission allowlist)
 .claude/settings.local.json
+
+# dynamically indexed repos (ephemeral runtime state)
+dynamic_repos/

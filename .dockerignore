@@ -17,3 +17,5 @@ frontend/dist/
 
 .claude/
 .DS_Store
+
+dynamic_repos/

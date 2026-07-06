@@ -100,7 +100,11 @@ Your app will be at `https://huggingface.co/spaces/<your-username>/repograg`.
 Add this link to your resume/portfolio — it's a live, working ML system, not
 just a GitHub repo people have to clone and run themselves.
 
-One limitation to know: HF Spaces free CPU tier sleeps after a period of
+Two limitations to know. First, the Space's filesystem is ephemeral:
+repos indexed on demand via "paste a GitHub URL" live under
+`/app/dynamic_repos` and are wiped on every restart, redeploy, or
+wake-from-sleep. That's expected behavior, not data loss — only the baked-in
+showcase indexes persist. Second, HF Spaces free CPU tier sleeps after a period of
 inactivity, same tradeoff as Render's free tier, but wakes up in roughly the
 same 30-60s ballpark on first request. If you're demoing live to someone
 (interview, recruiter call), open the link a minute or two before you need it.
