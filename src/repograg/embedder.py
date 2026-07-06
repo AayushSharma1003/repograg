@@ -48,9 +48,16 @@ class SentenceTransformerEmbedder:
     """
 
     def __init__(self, model_name: str = "jinaai/jina-embeddings-v2-base-code"):
+        import os
+
         from sentence_transformers import SentenceTransformer  # lazy import
 
-        self.model = SentenceTransformer(model_name, trust_remote_code=True)
+        # REPOGRAG_EMBED_DEVICE=cpu avoids MPS out-of-memory flakes on Macs
+        # under memory pressure; unset → sentence-transformers auto-picks.
+        device = os.environ.get("REPOGRAG_EMBED_DEVICE") or None
+        self.model = SentenceTransformer(
+            model_name, trust_remote_code=True, device=device
+        )
         self.dim = self.model.get_embedding_dimension()
 
     def embed(self, texts: list[str]) -> list[list[float]]:

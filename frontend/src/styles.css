@@ -28,7 +28,8 @@ body {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap; /* narrow windows: controls wrap instead of overflowing */
+  gap: 10px 14px;
   padding: 10px 16px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);

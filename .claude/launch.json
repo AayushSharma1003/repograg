@@ -5,7 +5,7 @@
       "name": "repograg-server",
       "runtimeExecutable": "venv/bin/python3",
       "runtimeArgs": ["-m", "uvicorn", "repograg.server:app", "--port", "8000"],
-      "env": { "PYTHONPATH": "src" },
+      "env": { "PYTHONPATH": "src", "REPOGRAG_EMBED_DEVICE": "cpu" },
       "port": 8000
     }
   ]
