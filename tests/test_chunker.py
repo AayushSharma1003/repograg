@@ -1,9 +1,10 @@
+import json
 import textwrap
 from pathlib import Path
 
 import pytest
 
-from repograg.chunker import chunk_file
+from repograg.chunker import chunk_file, chunk_notebook
 
 PY_SAMPLE = textwrap.dedent('''
     import math
@@ -196,4 +197,119 @@ def test_chunk_hash_stable(py_file, tmp_path):
 def test_binary_file_skipped(tmp_path):
     f = tmp_path / "img.py"
     f.write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe" + bytes(range(256)))
+    assert chunk_file(f, repo_root=tmp_path) == []
+
+
+# --------------------------------------------------------------- notebooks
+
+# A realistic notebook: markdown intro, a code cell (with heavy outputs we
+# must discard), another code cell, and a trailing markdown cell. `source`
+# is a list of line-strings, the standard nbformat shape.
+NOTEBOOK = {
+    "cells": [
+        {
+            "cell_type": "markdown",
+            "source": ["# Elo demo\n", "\n", "How ratings update after a match."],
+        },
+        {
+            "cell_type": "code",
+            "execution_count": 1,
+            "source": [
+                "def expected_score(ra, rb):\n",
+                "    return 1 / (1 + 10 ** ((rb - ra) / 400))\n",
+            ],
+            "outputs": [
+                {"output_type": "stream", "name": "stdout", "text": ["SECRET_OUTPUT_TEXT\n"]},
+                {
+                    "output_type": "display_data",
+                    "data": {"image/png": "iVBORw0KGgoAAAANSUhEUgBASE64BLOB=="},
+                },
+            ],
+        },
+        {
+            "cell_type": "code",
+            "execution_count": 2,
+            "source": "print(expected_score(1500, 1500))",
+            "outputs": [{"output_type": "stream", "name": "stdout", "text": "0.5\n"}],
+        },
+        {"cell_type": "markdown", "source": "That's a coin flip at equal ratings."},
+    ],
+    "metadata": {"language_info": {"name": "python"}},
+    "nbformat": 4,
+    "nbformat_minor": 5,
+}
+
+
+def test_notebook_code_and_markdown_cells(tmp_path):
+    f = tmp_path / "demo.ipynb"
+    f.write_text(json.dumps(NOTEBOOK))
+    chunks = chunk_file(f, repo_root=tmp_path)
+
+    # 2 code cells + 1 trailing markdown chunk
+    kinds = [c.kind for c in chunks]
+    assert kinds.count("cell") == 2
+    assert kinds.count("markdown") == 1
+
+    # leading markdown is prepended to the first code cell (docstring-style)
+    first = next(c for c in chunks if c.kind == "cell")
+    assert "How ratings update after a match." in first.text
+    assert "def expected_score" in first.text
+    assert first.language == "python"
+
+    # trailing markdown survives as its own chunk
+    trailing = next(c for c in chunks if c.kind == "markdown")
+    assert "coin flip" in trailing.text
+
+    # notebook line-number convention: start==end==1-based cell index
+    assert (first.start_line, first.end_line) == (2, 2)
+
+
+def test_notebook_outputs_excluded(tmp_path):
+    f = tmp_path / "demo.ipynb"
+    f.write_text(json.dumps(NOTEBOOK))
+    chunks = chunk_file(f, repo_root=tmp_path)
+    blob = "\n".join(c.text for c in chunks)
+
+    # execution results, stdout, and base64 image blobs must not leak in
+    assert "SECRET_OUTPUT_TEXT" not in blob
+    assert "BASE64BLOB" not in blob
+    assert "0.5" not in blob
+
+
+def test_notebook_source_as_string(tmp_path):
+    # `source` can be a plain string rather than a list of lines
+    nb = {"cells": [{"cell_type": "code", "source": "x = 1 + 1"}]}
+    chunks = chunk_notebook(json.dumps(nb), "n.ipynb")
+    assert len(chunks) == 1
+    assert chunks[0].text == "x = 1 + 1"
+    assert chunks[0].header.startswith("# n.ipynb:1-1")
+
+
+def test_notebook_all_markdown_kept(tmp_path):
+    nb = {"cells": [
+        {"cell_type": "markdown", "source": "# Title"},
+        {"cell_type": "markdown", "source": "Some prose only, no code."},
+    ]}
+    chunks = chunk_notebook(json.dumps(nb), "readme.ipynb")
+    assert len(chunks) == 1
+    assert chunks[0].kind == "markdown"
+    assert "Some prose only" in chunks[0].text
+
+
+@pytest.mark.parametrize("bad", [
+    "{ not valid json",          # malformed JSON
+    "",                          # empty file
+    "[]",                        # JSON, but not an object
+    json.dumps({"cells": []}),   # object with no cells
+    json.dumps({"nbformat": 4}),  # missing cells key
+    json.dumps({"cells": "nope"}),  # cells wrong type
+    json.dumps({"cells": [None, 42, {"cell_type": "raw", "source": "x"}]}),  # junk cells
+])
+def test_notebook_malformed_does_not_crash(bad):
+    assert chunk_notebook(bad, "broken.ipynb") == []
+
+
+def test_malformed_notebook_via_chunk_file(tmp_path):
+    f = tmp_path / "broken.ipynb"
+    f.write_text("{ totally broken")
     assert chunk_file(f, repo_root=tmp_path) == []

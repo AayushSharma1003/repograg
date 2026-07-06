@@ -8,6 +8,7 @@ retrieval results map back to exact file:line locations.
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
@@ -90,11 +91,14 @@ class Chunk:
 
     file_path: str
     language: str
-    kind: str            # function | class | method | window
-    name: str            # symbol name, or "" for window chunks
+    kind: str            # function | class | method | window | cell | markdown
+    name: str            # symbol name, or "" for window/notebook chunks
     parent: str          # enclosing class name, or ""
-    start_line: int      # 1-indexed, inclusive
-    end_line: int        # 1-indexed, inclusive
+    # 1-indexed, inclusive line range. Notebooks (.ipynb) have no meaningful
+    # line numbers, so for cell/markdown chunks these hold the cell's 1-based
+    # position in the notebook instead (start_line == end_line == cell index).
+    start_line: int
+    end_line: int
     text: str            # the code itself (with docstring/comments included)
     header: str = ""     # context header prepended at embed time
     calls: list[str] = field(default_factory=list)  # called symbol names (1-hop graph)
@@ -232,6 +236,113 @@ def _sliding_window(
     return chunks
 
 
+def _attach_headers(chunks: list[Chunk]) -> None:
+    """Prepend each chunk's context header (# file:loc | kind symbol)."""
+    for c in chunks:
+        loc = f"{c.file_path}:{c.start_line}-{c.end_line}"
+        symbol = f"{c.parent}.{c.name}" if c.parent else c.name
+        c.header = f"# {loc}" + (f" | {c.kind} {symbol}" if symbol else "")
+
+
+def _cell_source(cell: dict) -> str:
+    """A notebook cell's `source` is a str or a list of line-strings."""
+    src = cell.get("source", "")
+    if isinstance(src, list):
+        src = "".join(s for s in src if isinstance(s, str))
+    return src if isinstance(src, str) else ""
+
+
+def chunk_notebook(text: str, rel_path: str) -> list[Chunk]:
+    """Chunk a Jupyter notebook (.ipynb).
+
+    Notebooks are JSON, not something tree-sitter parses, so each code cell
+    becomes one chunk. Consecutive markdown cells are accumulated and
+    prepended to the next code cell as context — the same way leading
+    comments/docstrings travel with their code elsewhere in this module.
+    Markdown with no following code cell (trailing or notebook-is-all-prose)
+    is emitted as its own chunk so nothing is dropped.
+
+    Cell OUTPUTS (execution results, stdout, base64 images) are ignored
+    entirely — only `source` is indexed. Outputs are noise for retrieval and
+    can carry huge encoded blobs that would pollute the index.
+
+    Line-number convention: notebooks have no real line numbers, so
+    start_line == end_line == the cell's 1-based position in the notebook.
+    """
+    try:
+        nb = json.loads(text)
+    except (ValueError, TypeError):
+        return []  # malformed JSON → skip, never crash indexing
+    if not isinstance(nb, dict):
+        return []
+    cells = nb.get("cells")
+    if not isinstance(cells, list):
+        return []
+
+    # Kernel language for code cells; default to python (the common case).
+    meta = nb.get("metadata") if isinstance(nb.get("metadata"), dict) else {}
+    lang_info = meta.get("language_info") if isinstance(meta.get("language_info"), dict) else {}
+    kernelspec = meta.get("kernelspec") if isinstance(meta.get("kernelspec"), dict) else {}
+    code_lang = lang_info.get("name") or kernelspec.get("language") or "python"
+    if not isinstance(code_lang, str):
+        code_lang = "python"
+
+    chunks: list[Chunk] = []
+    pending_md: list[str] = []
+    pending_start = 0
+
+    for i, cell in enumerate(cells):
+        if not isinstance(cell, dict):
+            continue
+        pos = i + 1  # 1-based cell index
+        ctype = cell.get("cell_type")
+        src = _cell_source(cell).strip("\n")
+
+        if ctype == "markdown":
+            if src.strip():
+                if not pending_md:
+                    pending_start = pos
+                pending_md.append(src)
+        elif ctype == "code":
+            if not src.strip():
+                continue  # empty cell; keep pending markdown for the next one
+            md_context = "\n\n".join(pending_md).strip()
+            pending_md = []
+            body = f"{md_context}\n\n{src}" if md_context else src
+            chunks.append(
+                Chunk(
+                    file_path=rel_path,
+                    language=code_lang,
+                    kind="cell",
+                    name="",
+                    parent="",
+                    start_line=pos,
+                    end_line=pos,
+                    text=body,
+                )
+            )
+        # raw / unknown cell types are ignored
+
+    # Leftover markdown with no code cell to attach to → its own chunk.
+    trailing = "\n\n".join(pending_md).strip()
+    if trailing:
+        chunks.append(
+            Chunk(
+                file_path=rel_path,
+                language="markdown",
+                kind="markdown",
+                name="",
+                parent="",
+                start_line=pending_start,
+                end_line=len(cells),
+                text=trailing,
+            )
+        )
+
+    _attach_headers(chunks)
+    return chunks
+
+
 def chunk_file(path: str | Path, repo_root: str | Path | None = None) -> list[Chunk]:
     """Chunk a single source file into semantic units."""
     path = Path(path)
@@ -241,6 +352,9 @@ def chunk_file(path: str | Path, repo_root: str | Path | None = None) -> list[Ch
         text = source.decode("utf-8")
     except (UnicodeDecodeError, OSError):
         return []  # binary or unreadable → skip
+
+    if path.suffix.lower() == ".ipynb":
+        return chunk_notebook(text, rel_path)
 
     lang = EXT_TO_LANG.get(path.suffix.lower())
     if lang is None:
@@ -342,10 +456,5 @@ def chunk_file(path: str | Path, repo_root: str | Path | None = None) -> list[Ch
     if leftover:
         chunks.extend(_sliding_window(leftover, rel_path, lang))
 
-    # Context headers
-    for c in chunks:
-        loc = f"{c.file_path}:{c.start_line}-{c.end_line}"
-        symbol = f"{c.parent}.{c.name}" if c.parent else c.name
-        c.header = f"# {loc}" + (f" | {c.kind} {symbol}" if symbol else "")
-
+    _attach_headers(chunks)
     return chunks

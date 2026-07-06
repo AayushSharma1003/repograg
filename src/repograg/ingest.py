@@ -26,9 +26,14 @@ SKIP_PATTERNS = ["*.min.js", "*.min.css", "*.map", "*.pyc", "*.lock"]
 CANDIDATE_EXTS = {
     ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx",
     ".md", ".txt", ".rst", ".yaml", ".yml", ".toml", ".json",
+    ".ipynb",
 }
 
 MAX_FILE_BYTES = 1_000_000  # skip anything > 1 MB (generated/data files)
+# Notebooks carry cell outputs (base64 plots, etc.) that we discard at chunk
+# time, so their on-disk size wildly overstates the source we actually index.
+# Give them a bigger budget or output-heavy notebooks get silently skipped.
+MAX_NOTEBOOK_BYTES = 20_000_000
 
 
 def _load_gitignore(repo_root: Path) -> list[str]:
@@ -66,9 +71,11 @@ def iter_source_files(repo_root: str | Path) -> Iterator[Path]:
             continue
         if any(fnmatch.fnmatch(path.name, p) for p in SKIP_PATTERNS):
             continue
-        if path.suffix.lower() not in CANDIDATE_EXTS:
+        suffix = path.suffix.lower()
+        if suffix not in CANDIDATE_EXTS:
             continue
-        if path.stat().st_size > MAX_FILE_BYTES:
+        size_limit = MAX_NOTEBOOK_BYTES if suffix == ".ipynb" else MAX_FILE_BYTES
+        if path.stat().st_size > size_limit:
             continue
         if gitignore and _matches_gitignore(str(rel), gitignore):
             continue
