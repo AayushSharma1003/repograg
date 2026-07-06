@@ -24,4 +24,9 @@ export const api = {
       body: JSON.stringify({ url }),
     }).then(json),
   indexJob: (jobId) => fetch(`/api/repos/from-url/${encodeURIComponent(jobId)}`).then(json),
+  graph: (repo, file = null) =>
+    fetch(
+      `/api/graph?repo=${encodeURIComponent(repo)}` +
+        (file ? `&file=${encodeURIComponent(file)}` : ''),
+    ).then(json),
 }

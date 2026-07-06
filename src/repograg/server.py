@@ -29,6 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import dynamic_index as dyn
+from .graph import build_file_detail_graph, build_file_graph
 from .retrieval import classify_query, retrieve
 from .store import ChunkStore
 
@@ -264,6 +265,23 @@ def repos_from_url_status(job_id: str):
     if job is None:
         raise HTTPException(404, f"unknown job '{job_id}'")
     return job.as_dict()
+
+
+@app.get("/api/graph")
+def get_graph(repo: str, file: str | None = None):
+    handle = _get_repo(repo)
+    rows = [
+        dict(r)
+        for r in handle.store.conn.execute(
+            "SELECT file_path, name, parent, kind, start_line, end_line, calls "
+            "FROM chunks"
+        ).fetchall()
+    ]
+    if file is not None:
+        if not any(r["file_path"] == file for r in rows):
+            raise HTTPException(404, f"no such file in index: {file}")
+        return {"level": "file", "file": file, **build_file_detail_graph(rows, file)}
+    return {"level": "repo", **build_file_graph(rows)}
 
 
 @app.get("/api/files")

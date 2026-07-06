@@ -4,6 +4,7 @@ import FileTree from './FileTree.jsx'
 import Chat from './Chat.jsx'
 import CodeViewer from './CodeViewer.jsx'
 import AddRepo from './AddRepo.jsx'
+import GraphView from './GraphView.jsx'
 
 // px minimums so a careless drag can't collapse a panel
 const MIN_TREE = 150
@@ -34,6 +35,7 @@ export default function App() {
   const [treeW, setTreeW] = usePanelWidth('repograg.treeW', 230)
   const [chatW, setChatW] = usePanelWidth('repograg.chatW', 420)
   const [dragging, setDragging] = useState(null) // 'tree' | 'chat' | null
+  const [rightTab, setRightTab] = useState('chat') // 'chat' | 'graph'
   const panesRef = useRef(null)
 
   const startDrag = useCallback(
@@ -177,7 +179,29 @@ export default function App() {
         />
 
         <aside className="pane pane-chat">
-          <Chat repo={repo} onCitation={openCitation} />
+          <div className="pane-tabs">
+            <button
+              className={rightTab === 'chat' ? 'tab active' : 'tab'}
+              onClick={() => setRightTab('chat')}
+            >
+              Chat
+            </button>
+            <button
+              className={rightTab === 'graph' ? 'tab active' : 'tab'}
+              onClick={() => setRightTab('graph')}
+            >
+              Graph
+            </button>
+          </div>
+          {/* keep Chat mounted so the conversation survives tab switches */}
+          <div className="tab-body" style={{ display: rightTab === 'chat' ? 'flex' : 'none' }}>
+            <Chat repo={repo} onCitation={openCitation} />
+          </div>
+          {rightTab === 'graph' && (
+            <div className="tab-body">
+              <GraphView repo={repo} onOpenFile={openFile} />
+            </div>
+          )}
         </aside>
       </div>
     </div>
